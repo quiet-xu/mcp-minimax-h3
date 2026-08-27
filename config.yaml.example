@@ -1,0 +1,215 @@
+# mcp-minimax-h3 示例配置。
+# 使用方式：
+# 1. 复制本文件为 config.yaml。
+# 2. 修改 minimax.api_key 和 database 下的 PostgreSQL 连接字段；如需永久归档或超分，再配置 tos_archive 或 las。
+# 3. 生产环境也可通过 MINIMAX_API_KEY、TOS_ACCESS_KEY、TOS_SECRET_KEY、LAS_API_KEY 和 MCP_MINIMAX_H3_POSTGRES_DSN 覆盖敏感值。
+# 4. 服务使用 Gin Streamable HTTP、MiniMax V2 HTTP API、TOS 官方 Go SDK、LAS Operator API、XORM 和 PostgreSQL。
+# 5. 生产环境应在反向代理启用 TLS，并配置高强度 Bearer Token。
+
+server:
+  # name 是 MCP 握手中公开的稳定服务名。
+  # 环境变量：MCP_MINIMAX_H3_SERVER_NAME
+  name: "mcp-minimax-h3"
+  # version 是当前服务实现版本，发布时应同步更新。
+  # 环境变量：MCP_MINIMAX_H3_SERVER_VERSION
+  version: "0.1.0"
+  # instructions 只描述服务职责和安全边界，不提供提示词教学。
+  # 环境变量：MCP_MINIMAX_H3_SERVER_INSTRUCTIONS
+  instructions: "通过 MiniMax 开放平台 V2 API 预检、创建、查询、等待、列出和取消或删除 MiniMax-H3 视频生成任务。配置启用 TOS 后，可签发受限 PUT 地址让调用方直接上传视频、图片或音频，也可在成功任务查询时自动保存视频或显式补归档；配置启用 LAS 后，还可预检、创建和等待 1080p 或 4K 视频超分任务。创建任务仅使用 MiniMax-H3，支持文生视频、首尾帧图生视频和多模态参考生视频。任务生命周期同步到 PostgreSQL，创建、取消或删除、归档结果中的 recorded 表示本次记录是否成功。服务不开放 callback_url，不改写提示词，也不替调用方选择生成参数。"
+
+http:
+  # addr 是 Gin Streamable HTTP 监听地址。
+  # 默认只监听本机；生产环境监听其他网卡时必须配合防火墙、TLS 和 Bearer 鉴权。
+  # 环境变量：MCP_MINIMAX_H3_HTTP_ADDR
+  addr: "127.0.0.1:8082"
+  # path 是 MCP 端点路径，必须以 / 开头。
+  # 环境变量：MCP_MINIMAX_H3_HTTP_PATH
+  path: "/mcp"
+  # stateless=true 便于横向扩展；视频生成和超分工具都不依赖 MCP 会话状态。
+  stateless: true
+  # bearer_token 是 MCP 端点访问令牌；示例留空，生产环境禁止留空或提交真实值。
+  # 推荐使用环境变量：MCP_MINIMAX_H3_HTTP_BEARER_TOKEN
+  bearer_token: ""
+  # allowed_origins 是允许访问 MCP 端点的浏览器来源，可填写完整的 scheme 和 host。
+  # 单独配置 "*" 表示允许全部来源；"*" 不能与具体来源混用，公网部署应同时启用 Bearer 鉴权。
+  # 非浏览器 MCP 客户端通常不发送 Origin；生产环境推荐限制为真实 HTTPS 来源。
+  # 环境变量：MCP_MINIMAX_H3_HTTP_ALLOWED_ORIGINS，多个来源使用英文逗号分隔。
+  allowed_origins:
+    - "http://127.0.0.1:8082"
+    - "http://localhost:8082"
+  # read_header_timeout_seconds 限制慢请求占用连接的时间。
+  read_header_timeout_seconds: 5
+  # shutdown_timeout_seconds 是退出时等待在途请求完成的最长时间。
+  shutdown_timeout_seconds: 10
+
+logging:
+  # level 支持 debug、info、warn 和 error。
+  # 环境变量：MCP_MINIMAX_H3_LOG_LEVEL
+  level: "info"
+  # format 支持 text 和 json；日志始终写入 stderr。
+  # 环境变量：MCP_MINIMAX_H3_LOG_FORMAT
+  format: "text"
+
+minimax:
+  # api_key 是 MiniMax 开放平台 API Key；必须替换以下脱敏占位值。
+  # 环境变量 MINIMAX_API_KEY 非空时优先于本配置项。
+  # 不要将填写真实密钥后的 config.yaml 提交到 Git。
+  api_key: "replace-with-your-minimax-api-key"
+  # base_url 是 MiniMax 开放平台 API 基础地址，不包含 /v2/video_generation。
+  # 仅使用官方兼容端点时才应修改；不要在 URL 中嵌入凭证。
+  # 环境变量：MCP_MINIMAX_H3_API_BASE_URL
+  base_url: "https://api.minimaxi.com"
+  # timeout_seconds 是单次 MiniMax HTTP 请求的总超时。
+  # 视频任务本身是异步的，创建和查询接口通常不会占满该时间。
+  timeout_seconds: 600
+
+las:
+  # enabled 控制是否启用 LAS 视频超分子系统并注册三个超分工具，默认关闭以兼容旧部署。
+  # 环境变量：MCP_MINIMAX_H3_LAS_ENABLED，可选 true 或 false。
+  enabled: false
+  # api_key 是独立 LAS API Key，不能使用 MiniMax API Key 代替。
+  # 环境变量 LAS_API_KEY 非空时优先于本配置项；示例值必须替换且不要提交真实密钥。
+  api_key: "replace-with-your-las-api-key"
+  # base_url 是北京地域 LAS Operator API 基础地址。
+  # 环境变量：MCP_MINIMAX_H3_LAS_BASE_URL
+  base_url: "https://operator.las.cn-beijing.volces.com/api/v1"
+  # output_tos_path 是 LAS 结果写入目录，必须与 LAS 同主账号、同地域并具备写权限。
+  # 路径必须包含 Bucket 和目录且以 / 结尾；调用方不能通过 MCP 覆盖该目录。
+  # 环境变量：MCP_MINIMAX_H3_LAS_OUTPUT_TOS_PATH
+  output_tos_path: "tos://your-bucket/minimax-h3-upscale/"
+  # timeout_seconds 是单次 Submit 或 Poll HTTP 请求超时，不是超分任务总运行时间。
+  # 环境变量：MCP_MINIMAX_H3_LAS_TIMEOUT_SECONDS
+  timeout_seconds: 60
+
+tos_archive:
+  # enabled 控制是否启用 TOS 视频归档和临时上传 URL 工具，默认关闭以兼容旧部署。
+  # 环境变量：MCP_MINIMAX_H3_TOS_ARCHIVE_ENABLED，可选 true 或 false。
+  enabled: false
+  # archive_on_success=true 时，get_video_task 或 wait_video_task 首次看到 succeeded 任务会尝试归档。
+  # 已失败的自动归档不会在每次查询时重复；可用 archive_video_task 显式重试。
+  # 环境变量：MCP_MINIMAX_H3_TOS_ARCHIVE_ON_SUCCESS。
+  archive_on_success: true
+  # endpoint 是 TOS 地域域名，不带 https://、端口或路径；默认对应北京地域。
+  # 环境变量：MCP_MINIMAX_H3_TOS_ARCHIVE_ENDPOINT。
+  endpoint: "tos-cn-beijing.volces.com"
+  # region 必须与 endpoint 和 Bucket 地域一致。
+  # 环境变量：MCP_MINIMAX_H3_TOS_ARCHIVE_REGION。
+  region: "cn-beijing"
+  # bucket 是服务端固定写入的 Bucket，MCP 调用方不能覆盖。
+  # 环境变量：MCP_MINIMAX_H3_TOS_ARCHIVE_BUCKET。
+  bucket: "your-archive-bucket"
+  # prefix 是固定对象键前缀，必须是相对路径且以 / 结尾。
+  # 最终对象键为 <prefix><task-id>.mp4；环境变量：MCP_MINIMAX_H3_TOS_ARCHIVE_PREFIX。
+  prefix: "minimax-h3/archive/"
+  # upload_prefix 是 create_video_upload_url 生成随机视频对象时使用的固定前缀，调用方不能覆盖。
+  # 环境变量：MCP_MINIMAX_H3_TOS_UPLOAD_PREFIX。
+  upload_prefix: "minimax-h3/uploads/"
+  # image_upload_prefix 是 create_image_upload_url 生成随机图片对象时使用的固定前缀，调用方不能覆盖。
+  # 对应永久 HTTPS 地址若要交给 MiniMax 读取，该前缀必须具备适当的公网读权限；环境变量：MCP_MINIMAX_H3_TOS_IMAGE_UPLOAD_PREFIX。
+  image_upload_prefix: "minimax-h3/images/"
+  # audio_upload_prefix 是 create_audio_upload_url 生成随机音频对象时使用的固定前缀，调用方不能覆盖。
+  # 对应永久 HTTPS 地址若要交给 MiniMax 读取，该前缀必须具备适当的公网读权限；环境变量：MCP_MINIMAX_H3_TOS_AUDIO_UPLOAD_PREFIX。
+  audio_upload_prefix: "minimax-h3/audio/"
+  # upload_url_expires_seconds 是临时 PUT 地址有效期，范围 1-604800 秒，默认 1 小时。
+  # 地址属于敏感临时凭证，不应写入公开日志；环境变量：MCP_MINIMAX_H3_TOS_UPLOAD_URL_EXPIRES_SECONDS。
+  upload_url_expires_seconds: 3600
+  # access_key 和 secret_key 需具备归档前缀 HeadObject、PutObject 以及视频、图片、音频上传前缀 PutObject 权限。
+  # TOS_ACCESS_KEY 和 TOS_SECRET_KEY 非空时优先覆盖；不要提交真实密钥。
+  access_key: "replace-with-your-tos-access-key"
+  secret_key: "replace-with-your-tos-secret-key"
+  # security_token 仅在使用临时凭证时填写；TOS_SECURITY_TOKEN 非空时优先覆盖。
+  security_token: ""
+  # timeout_seconds 是一次视频下载加上传的总超时；环境变量：MCP_MINIMAX_H3_TOS_ARCHIVE_TIMEOUT_SECONDS。
+  timeout_seconds: 600
+  # max_video_bytes 同时限制直传 URL 声明大小和流式归档大小，默认 50 MiB，匹配 MiniMax-H3 参考视频单文件上限。
+  # 环境变量：MCP_MINIMAX_H3_TOS_ARCHIVE_MAX_VIDEO_BYTES。
+  max_video_bytes: 52428800
+  # max_image_bytes 限制图片直传 URL 声明大小，默认 30 MiB。
+  # 环境变量：MCP_MINIMAX_H3_TOS_MAX_IMAGE_BYTES。
+  max_image_bytes: 31457280
+  # max_audio_bytes 限制音频直传 URL 声明大小，默认 15 MiB，匹配 MiniMax-H3 单个音频引用上限。
+  # 环境变量：MCP_MINIMAX_H3_TOS_MAX_AUDIO_BYTES。
+  max_audio_bytes: 15728640
+
+database:
+  # driver 是数据库类型；当前只支持 postgres。
+  driver: "postgres"
+  # host 是 PostgreSQL 主机名或 IP，不包含端口。
+  host: "127.0.0.1"
+  # port 是 PostgreSQL TCP 端口。
+  port: 5432
+  # user 是任务记录库的专用最小权限用户。
+  user: "minimax_h3"
+  # password 必须替换为真实强密码；服务拼装连接串时会自动进行 URL 转义。
+  password: "replace-with-password"
+  # name 是保存 MiniMax-H3 任务记录的数据库名。
+  name: "minimax_h3"
+  # ssl_mode 支持 disable、allow、prefer、require、verify-ca 和 verify-full。
+  # 生产环境应使用 require 或 verify-full；本机开发示例使用 disable。
+  ssl_mode: "disable"
+  # MCP_MINIMAX_H3_POSTGRES_DSN 非空时会整体覆盖以上结构化连接字段。
+  # max_open_conns 是 XORM 连接池允许的最大打开连接数。
+  max_open_conns: 20
+  # max_idle_conns 是连接池保留的最大空闲连接数，不能超过 max_open_conns。
+  max_idle_conns: 5
+  # conn_max_lifetime_seconds 是单个连接允许复用的最长时间。
+  conn_max_lifetime_seconds: 1800
+  # connect_timeout_seconds 是启动时连接和同步表结构的最长时间。
+  connect_timeout_seconds: 10
+  # auto_migrate=true 时启动会通过 XORM Sync2 创建或补齐视频生成表、归档字段和视频超分表。
+  # 严格变更管控的生产环境可在完成独立迁移后设为 false。
+  auto_migrate: true
+  # store_request_payload 控制是否保存完整创建参数 JSON。
+  # 完整参数可能包含提示词、媒体 URL 和大体积 Base64；安全默认值为 false。
+  store_request_payload: false
+
+polling:
+  # interval_seconds 是两个 wait 工具未传 poll_interval_seconds 时的轮询间隔。
+  interval_seconds: 10
+  # default_wait_seconds 是两个 wait 工具未传 timeout_seconds 时的等待上限。
+  default_wait_seconds: 30
+  # max_wait_seconds 是单次 wait 工具允许占用连接的硬上限，最大可配置为 300。
+  max_wait_seconds: 60
+
+mcp:
+  # tools 可按部署需要禁用单项能力；本服务不注册 Resource 或 Prompt。
+  tools:
+    validate_video_task:
+      # enabled 控制是否公开本地请求预检工具。
+      enabled: true
+    create_video_task:
+      # enabled 控制是否公开可能产生费用的任务创建工具。
+      enabled: true
+    get_video_task:
+      # enabled 控制是否公开单任务查询工具。
+      enabled: true
+    wait_video_task:
+      # enabled 控制是否公开有界轮询工具。
+      enabled: true
+    list_video_tasks:
+      # enabled 控制是否公开分页任务列表工具。
+      enabled: true
+    delete_video_task:
+      # enabled 控制是否公开取消或删除任务工具。
+      enabled: true
+    archive_video_task:
+      # enabled 控制 TOS 归档总开关开启后是否公开显式补归档工具。
+      enabled: true
+    create_video_upload_url:
+      # enabled 控制 TOS 总开关开启后是否公开受限视频 PUT 上传地址工具。
+      enabled: true
+    create_image_upload_url:
+      # enabled 控制 TOS 总开关开启后是否公开受限图片 PUT 上传地址工具。
+      enabled: true
+    create_audio_upload_url:
+      # enabled 控制 TOS 总开关开启后是否公开受限音频 PUT 上传地址工具。
+      enabled: true
+    validate_video_upscale_task:
+      # enabled 控制 LAS 总开关开启后是否公开视频超分本地预检工具。
+      enabled: true
+    create_video_upscale_task:
+      # enabled 控制 LAS 总开关开启后是否公开可能产生费用的超分创建工具。
+      enabled: true
+    wait_video_upscale_task:
+      # enabled 控制 LAS 总开关开启后是否公开超分查询与有限等待工具。
+      enabled: true

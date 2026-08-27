@@ -1,0 +1,9 @@
+# 本地配置可能包含访问令牌，不应提交到仓库。
+config.yaml
+
+# macOS Finder 元数据不属于项目内容。
+.DS_Store
+
+# 本地构建与测试产物。
+/bin/
+/coverage.out
